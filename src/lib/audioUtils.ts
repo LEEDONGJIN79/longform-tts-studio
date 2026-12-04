@@ -133,8 +133,43 @@ export function trimSilence(samples: Float32Array, threshold = 0.004, padMs = 40
 }
 
 /** 청크들을 무음 간격과 함께 이어 붙인다. 경계에는 짧은 페이드를 걸어 클릭음을 막는다. */
-export function mergeSamples(list: Float32Array[], gapMs: number, speed = 1): Float32Array {
-  const parts = list.map((s) => timeStretch(trimSilence(s), speed))
+/** 말소리 구간(무음 제외)의 RMS와 최대 진폭 */
+function loudness(samples: Float32Array): { rms: number; peak: number } {
+  let sum = 0
+  let n = 0
+  let peak = 0
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i])
+    if (a > peak) peak = a
+    if (a > 0.01) {
+      sum += a * a
+      n++
+    }
+  }
+  return { rms: n ? Math.sqrt(sum / n) : 0, peak }
+}
+
+/** 청크들의 음량을 중앙값 수준으로 맞춘다 (과도한 증폭·클리핑은 제한) */
+export function matchLoudness(parts: Float32Array[]): Float32Array[] {
+  const stats = parts.map(loudness)
+  const sorted = stats.map((s) => s.rms).filter((r) => r > 0).sort((a, b) => a - b)
+  if (sorted.length < 2) return parts
+  const target = sorted[Math.floor(sorted.length / 2)]
+  return parts.map((p, i) => {
+    const { rms, peak } = stats[i]
+    if (!rms) return p
+    let gain = Math.min(2.5, Math.max(0.4, target / rms))
+    if (peak * gain > 0.98) gain = 0.98 / peak
+    if (Math.abs(gain - 1) < 0.02) return p
+    const out = new Float32Array(p.length)
+    for (let j = 0; j < p.length; j++) out[j] = p[j] * gain
+    return out
+  })
+}
+
+export function mergeSamples(list: Float32Array[], gapMs: number, speed = 1, normalize = false): Float32Array {
+  const trimmed = list.map((s) => trimSilence(s))
+  const parts = (normalize ? matchLoudness(trimmed) : trimmed).map((s) => timeStretch(s, speed))
   const gap = Math.round((gapMs / 1000) * SAMPLE_RATE)
   const total = parts.reduce((n, p) => n + p.length, 0) + gap * Math.max(0, parts.length - 1)
   const out = new Float32Array(total)

@@ -5,11 +5,12 @@ import SettingsPanel from './components/SettingsPanel'
 import { SAMPLE_RATE, downloadUrl, encodeWav, formatDuration, mergeSamples, timeStretch } from './lib/audioUtils'
 import { chunkText, splitChunkText } from './lib/textChunker'
 import { MAX_RETRIES, MOCK_MODE, backoffMs, describeError, isAbort, sleep, synthesizeChunk } from './lib/tts'
-import { DEFAULT_SETTINGS, type Chunk, type ChunkAudio, type Settings } from './types'
+import { DEFAULT_SETTINGS, type Chunk, type ChunkAudio, type CustomVoice, type Settings } from './types'
 
 const KEY_STORAGE = 'tts-studio.apiKey'
 const SETTINGS_STORAGE = 'tts-studio.settings'
 const SCRIPT_STORAGE = 'tts-studio.script'
+const VOICES_STORAGE = 'tts-studio.customVoices'
 const PREVIEW_TEXT = '안녕하세요. 지금 선택하신 목소리와 스타일로 읽어 드리는 미리듣기 문장입니다. 긴 대본도 이 톤 그대로 이어집니다.'
 
 function loadSettings(): Settings {
@@ -26,7 +27,16 @@ const makeAudio = (samples: Float32Array, speed: number): ChunkAudio => {
   return { samples, url: URL.createObjectURL(encodeWav(out)), duration: out.length / SAMPLE_RATE }
 }
 
-const newChunk = (text: string): Chunk => ({ id: crypto.randomUUID(), text, status: 'idle', stale: false })
+const newChunk = (text: string): Chunk => ({ id: crypto.randomUUID(), text, status: 'idle', stale: false, variant: 0 })
+
+function loadCustomVoices(): CustomVoice[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOICES_STORAGE) ?? '[]')
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
 
 interface RunState {
   mode: 'all' | 'single'
@@ -43,6 +53,8 @@ export default function App() {
   const [run, setRun] = useState<RunState | null>(null)
   const [notice, setNotice] = useState('')
   const [merged, setMerged] = useState<{ url: string; duration: number } | null>(null)
+  const [customVoices, setCustomVoices] = useState<CustomVoice[]>(loadCustomVoices)
+  useEffect(() => localStorage.setItem(VOICES_STORAGE, JSON.stringify(customVoices)), [customVoices])
   const [preview, setPreview] = useState<{ loading: boolean; url?: string; error?: string }>({ loading: false })
 
   // 비동기 생성 루프가 항상 최신 값을 읽도록 ref에 동기화
@@ -99,12 +111,13 @@ export default function App() {
       chunksRef.current.map((c) => c.audio!.samples),
       settings.gapMs,
       speed,
+      settings.normalize,
     )
     const url = URL.createObjectURL(encodeWav(samples))
     setMerged({ url, duration: samples.length / SAMPLE_RATE })
     return () => URL.revokeObjectURL(url)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioKey, allReady, settings.gapMs])
+  }, [audioKey, allReady, settings.gapMs, settings.normalize])
 
   // ── 대본 분할 ──
   const handleSplit = () => {
@@ -124,8 +137,10 @@ export default function App() {
     for (let attempt = 0; ; attempt++) {
       patchChunk(id, { status: 'generating', message: attempt ? `재시도 ${attempt}/${MAX_RETRIES} 진행 중…` : undefined })
       try {
-        const text = chunksRef.current.find((c) => c.id === id)!.text.trim()
-        const samples = await synthesizeChunk(apiKeyRef.current, text, settingsRef.current, signal)
+        const cur = chunksRef.current.find((c) => c.id === id)!
+        const base = settingsRef.current
+        // 모든 청크는 같은 시드를 쓰고, 다시 뽑은 청크만 시드를 옮겨 다른 결과를 얻는다
+        const samples = await synthesizeChunk(apiKeyRef.current, cur.text.trim(), { ...base, seed: base.seed + cur.variant }, signal)
         const old = chunksRef.current.find((c) => c.id === id)?.audio
         if (old) URL.revokeObjectURL(old.url)
         patchChunk(id, {
@@ -216,6 +231,9 @@ export default function App() {
     abortRef.current = ctrl
     setNotice('')
     setRun({ mode: 'single', done: 0, total: 1 })
+    // 텍스트를 안 바꾸고 다시 생성하면 같은 음성이 나오므로, 시드를 옮겨 다른 결과를 뽑는다
+    const target = chunksRef.current.find((c) => c.id === id)
+    if (target?.audio && !target.stale) patchChunk(id, { variant: target.variant + 1 })
     try {
       await generateOne(id, ctrl.signal)
     } catch (e) {
@@ -325,6 +343,15 @@ export default function App() {
             disabled={!!run}
             preview={preview}
             onPreview={previewVoice}
+            customVoices={customVoices}
+            onVoiceCreated={(v) => {
+              setCustomVoices((list) => [v, ...list.filter((x) => x.id !== v.id)])
+              setSettings((s) => ({ ...s, voice: v.id }))
+            }}
+            onVoiceRemoved={(id) => {
+              setCustomVoices((list) => list.filter((x) => x.id !== id))
+              setSettings((s) => (s.voice === id ? { ...s, voice: DEFAULT_SETTINGS.voice } : s))
+            }}
           />
         </aside>
 

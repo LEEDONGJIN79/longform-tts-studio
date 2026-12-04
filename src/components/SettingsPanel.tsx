@@ -1,6 +1,7 @@
 import { Eye, EyeOff, KeyRound, Loader2, RotateCcw, Save, Trash2, Volume2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { DEFAULT_SETTINGS, MODELS, VOICES, type Settings } from '../types'
+import { DEFAULT_SETTINGS, MODELS, VOICES, type CustomVoice, type Settings } from '../types'
+import VoiceDesigner from './VoiceDesigner'
 
 interface Props {
   apiKey: string
@@ -11,6 +12,9 @@ interface Props {
   disabled: boolean
   preview: { loading: boolean; url?: string; error?: string }
   onPreview: () => void
+  customVoices: CustomVoice[]
+  onVoiceCreated: (voice: CustomVoice) => void
+  onVoiceRemoved: (id: string) => void
 }
 
 const inputCls =
@@ -67,7 +71,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export default function SettingsPanel({ apiKey, onSaveKey, onDeleteKey, settings, onChange, disabled, preview, onPreview }: Props) {
+export default function SettingsPanel({ apiKey, onSaveKey, onDeleteKey, settings, onChange, disabled, preview, onPreview, customVoices, onVoiceCreated, onVoiceRemoved }: Props) {
   const [draft, setDraft] = useState(apiKey)
   const [show, setShow] = useState(false)
   const dirty = draft.trim() !== apiKey
@@ -148,13 +152,32 @@ export default function SettingsPanel({ apiKey, onSaveKey, onDeleteKey, settings
             disabled={disabled}
             onChange={(e) => onChange({ voice: e.target.value })}
           >
-            {VOICES.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name} — {v.trait}
-              </option>
-            ))}
+            {customVoices.length > 0 && (
+              <optgroup label="내 전용 목소리">
+                {customVoices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    ★ {v.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="기본 화자">
+              {VOICES.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name} — {v.trait}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </Field>
+        <VoiceDesigner
+          apiKey={apiKey}
+          settings={settings}
+          customVoices={customVoices}
+          disabled={disabled}
+          onCreated={onVoiceCreated}
+          onRemoved={onVoiceRemoved}
+        />
         <Field label="스타일 지시문" hint="모든 분할 요청에 동일하게 주입됩니다. 대본으로 읽히지 않습니다.">
           <textarea
             className={`${inputCls} min-h-24 resize-y leading-relaxed`}
@@ -238,6 +261,20 @@ export default function SettingsPanel({ apiKey, onSaveKey, onDeleteKey, settings
           hint="병합 시 청크 사이에 넣는 호흡. 바꾸면 즉시 다시 병합됩니다."
           onChange={(v) => onChange({ gapMs: v })}
         />
+        <label className="flex items-start gap-2 text-xs text-slate-600">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={settings.normalize}
+            onChange={(e) => onChange({ normalize: e.target.checked })}
+          />
+          <span>
+            <span className="font-semibold">청크 간 음량 자동 맞춤</span>
+            <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-400">
+              병합할 때 청크마다 다른 소리 크기를 같은 수준으로 맞춥니다.
+            </span>
+          </span>
+        </label>
         <div>
           <Slider
             label="재생 속도"

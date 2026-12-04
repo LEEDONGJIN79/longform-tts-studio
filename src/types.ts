@@ -14,6 +14,8 @@ export interface Chunk {
   status: ChunkStatus
   message?: string
   audio?: ChunkAudio
+  /** 재생성할 때마다 1씩 늘어나 시드를 바꾼다 (같은 문장의 다른 결과 뽑기) */
+  variant: number
   /** 오디오 생성 후 텍스트가 수정되어 다시 생성이 필요한 상태 */
   stale: boolean
 }
@@ -30,6 +32,13 @@ export interface Settings {
   gapMs: number
   /** 재생 속도 배율 (음높이 유지). 1 = 원래 속도 */
   speed: number
+  /** 병합 시 청크 간 음량을 같은 수준으로 맞춘다 */
+  normalize: boolean
+}
+
+export interface CustomVoice {
+  id: string
+  name: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   delaySec: 3,
   gapMs: 400,
   speed: 1,
+  normalize: true,
 }
 
 export const MODELS = [

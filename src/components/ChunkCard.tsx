@@ -77,6 +77,11 @@ export default function ChunkCard(p: Props) {
         <span className={`text-[11px] ${over ? 'font-semibold text-amber-600' : 'text-slate-400'}`}>
           {chunk.text.length.toLocaleString()}자{over && ' · 기준 초과'}
         </span>
+        {chunk.variant > 0 && (
+          <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700" title="재생성할 때마다 다른 결과가 나오도록 시드를 바꿉니다">
+            다시 뽑기 {chunk.variant}회
+          </span>
+        )}
         <div className="ml-auto flex items-center">
           <button
             type="button"

@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai'
-import { SAMPLE_RATE, base64ToBytes, decodeToSamples } from './audioUtils'
+import { SAMPLE_RATE, base64ToBytes, decodeToSamples, encodeWav } from './audioUtils'
 import type { Settings } from '../types'
 
 export const MAX_RETRIES = 3
@@ -146,4 +146,43 @@ export async function synthesizeChunk(
       throw e
     }
   }
+}
+
+/** 글 설명으로 전용 목소리를 만들어 Google 쪽에 저장하고, 재사용할 수 있는 ID를 돌려준다. */
+export async function createCustomVoice(
+  apiKey: string,
+  opts: { model: string; name: string; description: string; baseVoice?: string },
+): Promise<{ id: string; sampleUrl?: string }> {
+  if (MOCK_MODE) {
+    await sleep(800)
+    return { id: `voice_mock_${Date.now().toString(36)}`, sampleUrl: URL.createObjectURL(encodeWav(mockSamples(opts.description))) }
+  }
+  const body = {
+    store: true,
+    voice: {
+      model: opts.model,
+      type: 'prompted',
+      display_name: opts.name,
+      language_code: 'ko-KR',
+      prompted: { input: opts.description, ...(opts.baseVoice ? { base_voice: opts.baseVoice } : {}) },
+    },
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const voice: any = await getClient(apiKey).voices.create(body as any)
+  if (!voice?.id) throw new Error('목소리 ID가 반환되지 않았습니다.')
+  let sampleUrl: string | undefined
+  if (voice.sample_audio?.data) {
+    try {
+      const samples = await decodeToSamples(base64ToBytes(voice.sample_audio.data), voice.sample_audio.mime_type)
+      sampleUrl = URL.createObjectURL(encodeWav(samples))
+    } catch {
+      /* 샘플 재생은 부가 기능이므로 실패해도 목소리 생성은 성공으로 본다 */
+    }
+  }
+  return { id: voice.id, sampleUrl }
+}
+
+export async function deleteCustomVoice(apiKey: string, id: string): Promise<void> {
+  if (MOCK_MODE || id.startsWith('voice_mock_')) return
+  await getClient(apiKey).voices.delete(id)
 }
