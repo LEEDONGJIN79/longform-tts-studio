@@ -248,19 +248,19 @@ export default function SettingsPanel({ apiKey, onSaveKey, onDeleteKey, settings
             display={`${settings.speed.toFixed(2)}배속`}
             onChange={(v) => onChange({ speed: v })}
           />
-          <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-            {[0.5, 1, 1.5, 2].map((v) => (
+          <div className="mt-1.5 grid grid-cols-7 gap-1">
+            {[0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5].map((v) => (
               <button
                 key={v}
                 type="button"
-                className={`rounded-md border px-1 py-1 text-[11px] font-semibold transition ${
+                className={`rounded-md border px-0 py-1 text-[10px] font-semibold transition ${
                   Math.abs(settings.speed - v) < 0.001
                     ? 'border-slate-800 bg-slate-800 text-white'
                     : 'border-stone-300 text-slate-600 hover:border-slate-400'
                 }`}
                 onClick={() => onChange({ speed: v })}
               >
-                {v.toFixed(1)}×
+                {v.toFixed(1)}
               </button>
             ))}
           </div>
