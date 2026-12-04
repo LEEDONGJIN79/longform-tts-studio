@@ -133,8 +133,8 @@ export function trimSilence(samples: Float32Array, threshold = 0.004, padMs = 40
 }
 
 /** 청크들을 무음 간격과 함께 이어 붙인다. 경계에는 짧은 페이드를 걸어 클릭음을 막는다. */
-export function mergeSamples(list: Float32Array[], gapMs: number): Float32Array {
-  const parts = list.map((s) => trimSilence(s))
+export function mergeSamples(list: Float32Array[], gapMs: number, speed = 1): Float32Array {
+  const parts = list.map((s) => timeStretch(trimSilence(s), speed))
   const gap = Math.round((gapMs / 1000) * SAMPLE_RATE)
   const total = parts.reduce((n, p) => n + p.length, 0) + gap * Math.max(0, parts.length - 1)
   const out = new Float32Array(total)
@@ -166,4 +166,51 @@ export function downloadUrl(url: string, filename: string) {
   document.body.appendChild(a)
   a.click()
   a.remove()
+}
+
+/**
+ * 음높이를 유지한 채 재생 속도만 바꾼다 (WSOLA 방식 타임 스트레치).
+ * speed 2.0 = 두 배 빠르게(길이 절반), 0.5 = 두 배 느리게.
+ */
+export function timeStretch(input: Float32Array, speed: number): Float32Array {
+  const N = 1024 // 프레임 길이 (약 43ms)
+  const Hs = N / 2 // 출력 쪽 이동 간격
+  if (Math.abs(speed - 1) < 0.01 || input.length < N * 4) return input
+  const Ha = Hs * speed // 입력 쪽 이동 간격
+  const tol = 220 // 가장 잘 이어지는 위치를 찾는 탐색 범위(샘플)
+  const win = new Float32Array(N)
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N)
+
+  const frames = Math.max(1, Math.floor((input.length - N - tol) / Ha))
+  const out = new Float32Array(frames * Hs + N)
+  const norm = new Float32Array(out.length)
+  let prev = 0
+  for (let k = 0; k < frames; k++) {
+    let pos = Math.round(k * Ha)
+    if (k > 0) {
+      // 직전 프레임이 자연스럽게 이어졌을 위치(prev + Hs)와 가장 닮은 지점을 고른다
+      const ref = prev + Hs
+      let best = -Infinity
+      let bestD = 0
+      const lo = Math.max(-tol, -pos)
+      const hi = Math.min(tol, input.length - N - pos)
+      for (let d = lo; d <= hi; d += 2) {
+        let corr = 0
+        for (let i = 0; i < Hs; i += 4) corr += input[ref + i] * input[pos + d + i]
+        if (corr > best) {
+          best = corr
+          bestD = d
+        }
+      }
+      pos += bestD
+    }
+    const o = k * Hs
+    for (let i = 0; i < N; i++) {
+      out[o + i] += input[pos + i] * win[i]
+      norm[o + i] += win[i]
+    }
+    prev = pos
+  }
+  for (let i = 0; i < out.length; i++) if (norm[i] > 1e-3) out[i] /= norm[i]
+  return out
 }

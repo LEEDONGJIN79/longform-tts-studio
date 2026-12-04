@@ -2,10 +2,10 @@ import { AudioLines, Download, FlaskConical, Loader2, Play, Plus, Scissors, Squa
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ChunkCard from './components/ChunkCard'
 import SettingsPanel from './components/SettingsPanel'
-import { SAMPLE_RATE, downloadUrl, encodeWav, formatDuration, mergeSamples } from './lib/audioUtils'
+import { SAMPLE_RATE, downloadUrl, encodeWav, formatDuration, mergeSamples, timeStretch } from './lib/audioUtils'
 import { chunkText, splitChunkText } from './lib/textChunker'
 import { MAX_RETRIES, MOCK_MODE, backoffMs, describeError, isAbort, sleep, synthesizeChunk } from './lib/tts'
-import { DEFAULT_SETTINGS, type Chunk, type Settings } from './types'
+import { DEFAULT_SETTINGS, type Chunk, type ChunkAudio, type Settings } from './types'
 
 const KEY_STORAGE = 'tts-studio.apiKey'
 const SETTINGS_STORAGE = 'tts-studio.settings'
@@ -18,6 +18,12 @@ function loadSettings(): Settings {
   } catch {
     return DEFAULT_SETTINGS
   }
+}
+
+/** 원본 샘플은 그대로 두고, 재생·다운로드용 WAV에만 속도를 적용한다 */
+const makeAudio = (samples: Float32Array, speed: number): ChunkAudio => {
+  const out = timeStretch(samples, speed)
+  return { samples, url: URL.createObjectURL(encodeWav(out)), duration: out.length / SAMPLE_RATE }
 }
 
 const newChunk = (text: string): Chunk => ({ id: crypto.randomUUID(), text, status: 'idle', stale: false })
@@ -64,6 +70,23 @@ export default function App() {
     return () => clearTimeout(t)
   }, [script])
 
+  // ── 속도: 슬라이더를 멈춘 뒤 한 번만 반영하고, 이미 생성된 청크 오디오도 다시 만든다 (API 재호출 없음) ──
+  const [speed, setSpeed] = useState(settings.speed)
+  useEffect(() => {
+    const t = setTimeout(() => setSpeed(settings.speed), 350)
+    return () => clearTimeout(t)
+  }, [settings.speed])
+  useEffect(() => {
+    if (!chunksRef.current.some((c) => c.audio)) return
+    setChunks((prev) =>
+      prev.map((c) => {
+        if (!c.audio) return c
+        URL.revokeObjectURL(c.audio.url)
+        return { ...c, audio: makeAudio(c.audio.samples, speed) }
+      }),
+    )
+  }, [speed, setChunks])
+
   // ── 병합: 모든 청크에 오디오가 준비되면 자동으로 하나로 합친다 ──
   const audioKey = chunks.map((c) => c.audio?.url ?? '-').join('|')
   const allReady = chunks.length > 0 && chunks.every((c) => c.audio)
@@ -75,6 +98,7 @@ export default function App() {
     const samples = mergeSamples(
       chunksRef.current.map((c) => c.audio!.samples),
       settings.gapMs,
+      speed,
     )
     const url = URL.createObjectURL(encodeWav(samples))
     setMerged({ url, duration: samples.length / SAMPLE_RATE })
@@ -108,7 +132,7 @@ export default function App() {
           status: 'done',
           stale: false,
           message: undefined,
-          audio: { samples, url: URL.createObjectURL(encodeWav(samples)), duration: samples.length / SAMPLE_RATE },
+          audio: makeAudio(samples, settingsRef.current.speed),
         })
         return true
       } catch (e) {
@@ -212,7 +236,7 @@ export default function App() {
     setPreview({ loading: true })
     try {
       const samples = await synthesizeChunk(apiKeyRef.current, PREVIEW_TEXT, settingsRef.current, new AbortController().signal)
-      setPreview({ loading: false, url: URL.createObjectURL(encodeWav(samples)) })
+      setPreview({ loading: false, url: URL.createObjectURL(encodeWav(timeStretch(samples, settingsRef.current.speed))) })
     } catch (e) {
       setPreview({ loading: false, error: describeError(e).message })
     }
@@ -272,8 +296,11 @@ export default function App() {
             <h1 className="text-base font-bold leading-tight text-slate-900">롱폼 내레이션 스튜디오</h1>
             <p className="text-xs text-slate-500">Gemini 3.8 TTS · 긴 대본도 한 목소리로</p>
           </div>
+          <span className="ml-auto rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-slate-600">
+            세명고 이동진 제작
+          </span>
           {MOCK_MODE && (
-            <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-semibold text-violet-700">
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-semibold text-violet-700">
               <FlaskConical className="h-3 w-3" /> 테스트 모드 (API 미호출 · 테스트 톤)
             </span>
           )}

@@ -238,6 +238,36 @@ export default function SettingsPanel({ apiKey, onSaveKey, onDeleteKey, settings
           hint="병합 시 청크 사이에 넣는 호흡. 바꾸면 즉시 다시 병합됩니다."
           onChange={(v) => onChange({ gapMs: v })}
         />
+        <div>
+          <Slider
+            label="재생 속도"
+            value={settings.speed}
+            min={0.5}
+            max={2}
+            step={0.05}
+            display={`${settings.speed.toFixed(2)}배속`}
+            onChange={(v) => onChange({ speed: v })}
+          />
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+            {[0.5, 1, 1.5, 2].map((v) => (
+              <button
+                key={v}
+                type="button"
+                className={`rounded-md border px-1 py-1 text-[11px] font-semibold transition ${
+                  Math.abs(settings.speed - v) < 0.001
+                    ? 'border-slate-800 bg-slate-800 text-white'
+                    : 'border-stone-300 text-slate-600 hover:border-slate-400'
+                }`}
+                onClick={() => onChange({ speed: v })}
+              >
+                {v.toFixed(1)}×
+              </button>
+            ))}
+          </div>
+          <span className="mt-1.5 block text-[11px] leading-relaxed text-slate-400">
+            목소리 높이는 그대로 두고 빠르기만 바꿉니다. 다시 생성할 필요 없이 청크·통합 파일·다운로드에 바로 반영됩니다.
+          </span>
+        </div>
         <button
           type="button"
           className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-700 disabled:opacity-40"

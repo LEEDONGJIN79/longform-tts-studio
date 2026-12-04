@@ -28,6 +28,8 @@ export interface Settings {
   chunkSize: number
   delaySec: number
   gapMs: number
+  /** 재생 속도 배율 (음높이 유지). 1 = 원래 속도 */
+  speed: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chunkSize: 1000,
   delaySec: 3,
   gapMs: 400,
+  speed: 1,
 }
 
 export const MODELS = [
